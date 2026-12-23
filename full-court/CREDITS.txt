@@ -1,0 +1,9 @@
+# Full Court
+A 3D basketball game for the browser: you play one player, CPUs fill the rest, friends join from a link.
+
+- `site/` is the whole game. Any static web host can serve it. There is no build step and no game server.
+- `site/js/sim.js` rules, shooting, physics, CPU play. `players.js` models and animation. `arena.js` court and crowd. `net.js` online play. `main.js` camera, controls, menus. `sound.js` sound.
+- Online play: the browser of whoever creates the game runs it, and guests connect to it directly (WebRTC). PeerJS's free public server only introduces them. On claude.ai the page uses the artifact's live room instead.
+- Tests: `npm install`, then `node tools/simtest.mjs 20` (CPU games), `node tools/act.mjs` (scripted shots), `node tools/net.mjs` (three browsers in one game).
+
+Credits, all CC0 (public domain): characters, hair and movement clips by Quaternius (quaternius.com); crowd sounds by craigsmith, itmightgetloud, CHallSmith, noah0189, ShangusBurger (freesound.org) and expl0it3r (opengameart.org). Libraries: three.js and PeerJS (MIT). Teams and players are made up.
