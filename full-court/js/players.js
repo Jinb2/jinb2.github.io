@@ -114,8 +114,10 @@ export class Baller {
   // Which captured move plays now, and how far into it we are. Times line up with what the rules are doing: gather, take-off, release, landing.
   pick(s, has, dt) {
     const A = ACT, side = s.side ? '' : 'L', y = s.y; this.jt = y > 0.02 ? this.jt + dt : 0;
-    if (s.act === A.SHOT) { this.ct = span(s.at / idealT({ at_: s.attrs }), 0, 2.86, 0.45, 3.2, 1.07, 3.46, 1.69, 3.74); return 'shot'; }
-    if (s.act === A.FOLLOW && this.last === A.SHOT && this.ct > 3.4 && s.at < 0.42) { this.ct = min(4.1, max(this.ct, 3.74) + dt); return 'shot'; }
+    if (s.act === A.SHOT && s.mk === 4) { this.ct = span(s.at / idealT({ at_: s.attrs }), 0, 3.5, 1, 4.35, 2.2, 5.1); return 'ft'; }
+    if (s.act === A.SHOT && s.mk >= 2) { const T = idealT({ at_: s.attrs, sk: s.mk }), k = s.at / T; this.ct = k < 1 ? span(k, 0, 2.72, 0.25, 3.03, 1, 3.42) : min(3.8, 3.42 + (s.at - T) * 0.85); return 'layup' + side; } // floaters and hooks go up one-handed
+    if (s.act === A.SHOT) { this.ct = span(s.at / idealT({ at_: s.attrs, sk: s.mk & 3 }), 0, 2.86, 0.45, 3.2, 1.07, 3.46, 1.69, 3.74); return 'shot'; }
+    if (s.act === A.FOLLOW && this.last === A.SHOT && this.mn === 'shot' && this.ct > 3.4 && s.at < 0.42) { this.ct = min(4.1, max(this.ct, 3.74) + dt); return 'shot'; }
     if (s.act === A.LAYUP || s.act === A.DUNK) { if (s.oop && s.at < s.dur - 0.42) return null; const k = s.oop ? 0.2 + 0.8 * (s.at - s.dur + 0.42) / 0.42 : s.at / s.dur, over = s.at - s.dur; this.ct = over > 0 ? min(3.8, 3.42 + over * (s.act === A.DUNK ? 0.6 : 0.85)) : span(k, 0, 2.72, 0.2, 3.03, 1, 3.42); return 'layup' + side; }
     if (s.act === A.JUMP && y > 0.02) { this.ct = span(this.jt, 0, 3.16, 0.38, 3.44, 0.8, 3.72); return 'shot'; }
     if (s.act === A.MOVE && s.mk === 2) { const L = !s.side; this.ct = span(s.at / MOVE_T[2], 0, 0.06, 1, L ? 1.16 : 1.0); return L ? 'spinL' : 'spinR'; }
@@ -153,8 +155,8 @@ export class Baller {
     const mo = md ? null : this.pick(s, has, dt); if (mo) this.mn = mo; this.mw = md ? 0 : this.mw + ((mo ? 1 : 0) - this.mw) * min(1, dt * (mo ? 20 : 11)); if (this.mw > 0.01) this.play(this.mn, this.ct, this.mw);
     this.root.updateWorldMatrix(true, true); const b = this.b; if (md) return null;
     // body: crouch, lean, twist
-    const def = d && !has && !air, shuf = def && mv < 4.3, drib = has && (act === A.FREE || act === A.MOVE) && !s.inb, T = act === A.SHOT ? idealT({ at_: s.attrs }) : 0.55, st = act === A.SHOT ? s.at / T : 0;
-    let cr = def ? 0.17 : drib ? 0.1 - 0.05 * wr : act === A.SHOT && !s.done ? 0.15 * sin(clamp(st / 0.55, 0, 1) * PI) : act === A.STUN ? 0.3 * sin(clamp(s.at / 0.9, 0, 1) * PI) : act === A.MOVE ? 0.14 : act === A.FOLLOW && !air ? 0.17 * (1 - ss(0.05, 0.4, s.at)) + 0.03 : 0.03, le = def ? 0.34 : drib ? 0.2 - mv * 0.012 : act === A.SHOT ? 0.02 : act === A.STUN ? -0.35 : act === A.DUNK ? 0.12 : 0.05 - mv * 0.004;
+    const def = d && !has && !air, shuf = def && mv < 4.3, drib = has && (act === A.FREE || act === A.MOVE) && !s.inb, T = act === A.SHOT ? idealT({ at_: s.attrs, sk: s.mk & 3 }) : 0.55, st = act === A.SHOT ? s.at / T : 0;
+    let cr = def ? 0.17 : drib && d ? 0.19 : drib ? 0.1 - 0.05 * wr : act === A.SHOT && !s.done ? 0.15 * sin(clamp(st / 0.55, 0, 1) * PI) : act === A.STUN ? 0.3 * sin(clamp(s.at / 0.9, 0, 1) * PI) : act === A.MOVE ? 0.14 : act === A.FOLLOW && !air ? 0.17 * (1 - ss(0.05, 0.4, s.at)) + 0.03 : 0.03, le = def ? 0.34 : drib && d ? 0.36 : drib ? 0.2 - mv * 0.012 : act === A.SHOT ? 0.02 : act === A.STUN ? -0.35 : act === A.DUNK ? 0.12 : 0.05 - mv * 0.004;
     if (air) cr = 0; this.cr += (cr - this.cr) * min(1, dt * 13); this.lean += (le - this.lean) * min(1, dt * 11); if (this.mw > 0.02) { const f = 1 - this.mw; this.cr *= f; this.lean *= f; this.low *= f; }
     const right = v1.set(cos(s.yaw), 0, -sin(s.yaw)).clone(), fwd = new V(sin(s.yaw), 0, cos(s.yaw)), at = (x, Y, z) => new V(s.x + right.x * x * H + fwd.x * z * H, y + Y * H, s.z + right.z * x * H + fwd.z * z * H);
     const fl = new V().setFromMatrixPosition(b.foot_l.matrixWorld), fr = new V().setFromMatrixPosition(b.foot_r.matrixWorld), footL = b.foot_l.getWorldQuaternion(new Q()), footR = b.foot_r.getWorldQuaternion(new Q()); let drop = 0;
@@ -170,6 +172,7 @@ export class Baller {
       for (const [f, q] of [[b.foot_l, footL], [b.foot_r, footR]]) { q.premultiply(rot); f.quaternion.copy(f.parent.getWorldQuaternion(q2).invert().multiply(q)); f.updateWorldMatrix(false, true); } }
     if (abs(this.low) > 0.02) this.turn(b.spine_01, q1.setFromAxisAngle(UP, -this.low * (1 - this.airW)));
     if (abs(this.lean) > 0.01) this.turn(b.spine_01, q1.setFromAxisAngle(right, this.lean));
+    if (act === A.SHOT && s.mk === 1) this.turn(b.spine_01, q1.setFromAxisAngle(right, -0.34 * ss(0.3, 0.9, st))); // fading away
     const lk = clamp(wrap(atan2(w.b.x - s.x, w.b.z - s.z) - s.yaw), -1.1, 1.1); this.look += ((act === A.SHOT ? 0 : lk) - this.look) * min(1, dt * 7); this.turn(b.neck_01, q1.setFromAxisAngle(UP, this.look * 0.7)); this.turn(b.neck_01, q1.setFromAxisAngle(right, -this.lean * 0.7 - (act === A.SHOT || act === A.LAYUP || w.b.y > 2.6 ? 0.3 : 0)));
     // arms: L and R targets in the player's own frame (x to their left, y up, z ahead)
     let L = null, R = null, ball = null, sp = 16; const sd = s.side ? 1 : -1; // sd 1: ball in the right hand
@@ -177,8 +180,8 @@ export class Baller {
       const bl = this.bl;
       if (drib) {
         const pace = ss(2.4, 3.6, mv), hz = lerp(1.75 + mv * 0.1, cyc, pace) + (act === A.MOVE ? 1.1 : 0), pf = this.dr; this.dr = (this.dr + dt * hz) % 1; if (pf < 0.5 && this.dr >= 0.5) w.bounce?.(s, mv);
-        const u = abs(2 * this.dr - 1), hi = (0.86 - this.cr * 0.9 + 0.06) , Y = 0.13 / H + (hi - 0.13 / H) * (1 - (1 - u) ** 2), tx = act === A.MOVE ? -sd * 0.42 * ss(0, 0.24, s.at) + sd * 0.42 * (1 - ss(0, 0.24, s.at)) : -sd * 0.42, tz = act === A.MOVE ? 0.42 : 0.24 + mv * 0.05;
-        bl.x += (tx - bl.x) * min(1, dt * (act === A.MOVE ? 30 : 12)); bl.z += (tz - bl.z) * min(1, dt * 12); bl.y += (Y - bl.y) * min(1, dt * 40);
+        const u = abs(2 * this.dr - 1), hi = (0.86 - this.cr * 0.9 + 0.06) , Y = 0.13 / H + (hi - 0.13 / H) * (1 - (1 - u) ** 2), tx = act === A.MOVE && s.mk === 3 || d && act === A.FREE ? -sd * (d ? 0.52 : 0.42) : act === A.MOVE ? -sd * 0.42 * ss(0, 0.24, s.at) + sd * 0.42 * (1 - ss(0, 0.24, s.at)) : -sd * 0.42, tz = act === A.MOVE ? [0.42, 0.42, 0.42, 0.34, -0.3, 0.06][s.mk] : d ? 0.08 : 0.24 + mv * 0.05; // behind the back and between the legs
+        bl.x += (tx - bl.x) * min(1, dt * (act === A.MOVE ? 30 : 12)); bl.z += (tz - bl.z) * min(1, dt * (act === A.MOVE && s.mk > 3 ? 26 : 12)); bl.y += (Y - bl.y) * min(1, dt * 40);
         const hand = [bl.x, max(bl.y + 0.1, hi * 0.62 + 0.12), bl.z - 0.05], swing = sd * -cos((this.ph - 0.05) * 2 * PI) * (wj + wr), off = [sd * 0.36, 1.0 + 0.1 * swing, 0.28 - 0.12 * (wj + wr) + 0.2 * swing]; // free arm pumps against the legs
         if (sd > 0) { R = hand; L = off; } else { L = hand; R = off; } sp = 26;
       } else {
@@ -189,7 +192,7 @@ export class Baller {
         else if (s.inb) { ty = 1.5; tz = 0.35; }
         if (act === A.SHOT || act === A.LAYUP) { // the ball sits in the captured hands: both at first, then the shooting hand
           const hp = (n, o) => { const h = b[n]; o.setFromMatrixPosition(h.matrixWorld); return o.addScaledVector(v5.set(0, 1, 0).applyQuaternion(h.getWorldQuaternion(q2)), 0.11 * H); };
-          const main = act === A.SHOT || s.side ? 'hand_r' : 'hand_l', q = act === A.SHOT ? ss(0.55, 0.85, st) : ss(0.35, 0.75, s.at / s.dur), P = hp(main, v2), O = hp(main === 'hand_r' ? 'hand_l' : 'hand_r', v4); O.lerp(P, 0.5 + q * 0.5); O.y += 0.11 * H * q; O.addScaledVector(fwd, 0.1 * H * (1 - q));
+          const one = act === A.LAYUP || s.mk === 2 || s.mk === 3, main = !one || s.side ? 'hand_r' : 'hand_l', q = !one ? ss(0.55, 0.85, st) : ss(0.35, 0.75, act === A.SHOT ? st : s.at / s.dur), P = hp(main, v2), O = hp(main === 'hand_r' ? 'hand_l' : 'hand_r', v4); O.lerp(P, 0.5 + q * 0.5); O.y += 0.11 * H * q; O.addScaledVector(fwd, 0.1 * H * (1 - q));
           O.sub(this.root.position); tx = (O.x * right.x + O.z * right.z) / H; ty = O.y / H; tz = (O.x * fwd.x + O.z * fwd.z) / H; k = 34;
         }
         bl.x += (tx - bl.x) * min(1, dt * k); bl.y += (ty - bl.y) * min(1, dt * k); bl.z += (tz - bl.z) * min(1, dt * k); this.dr = 0.95;
@@ -208,6 +211,8 @@ export class Baller {
       else if (act === A.JUMP) { const up = w.b.y > 1.8 || bd > 2.2; L = up && w.b.shot && bd < 2.6 ? [0.34, 1.55, 0.22] : [0.16, up ? 2.2 : 1.9, 0.26]; R = [-0.1, 2.36, 0.3]; sp = 18; }
       else if (act === A.STEAL) { const lx = clamp((w.b.x - s.x) * right.x + (w.b.z - s.z) * right.z, -0.7, 0.7), q = [lx, 0.98, 0.72]; if (lx > 0) L = q; else R = q; sp = 24; }
       else if (act === A.STUN) { L = [0.62, 0.95, -0.1]; R = [-0.62, 0.95, -0.05]; }
+      else if (s.tc) { L = [0.1, 1.2, 0.26]; R = [-0.1, 1.1, 0.26]; } // braced to take a charge
+      else if (def && s.hu) { L = [0.4, 2.0, 0.24]; R = [-0.4, 2.0, 0.24]; } // hands up
       else if (def) { const cl = bd < 1.7, k = sin(this.t * 7) * 0.04; L = [0.55, cl ? 1.22 + k : 1.05, 0.38]; R = [-0.5, cl ? 1.6 - k : 1.05, 0.36]; }
       else if (s.call) { R = [-0.25, 1.95, 0.15]; }
       else if (w.pass === s.id) { L = [0.15, 1.3, 0.48]; R = [-0.15, 1.3, 0.48]; }
