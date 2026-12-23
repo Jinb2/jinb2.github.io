@@ -7,3 +7,5 @@ A 3D basketball game for the browser: you play one player, CPUs fill the rest, f
 - Tests: `npm install`, then `node tools/simtest.mjs 20` (CPU games), `node tools/act.mjs` (scripted shots), `node tools/net.mjs` (three browsers in one game).
 
 Credits, all CC0 (public domain): characters, hair and movement clips by Quaternius (quaternius.com); crowd sounds by craigsmith, itmightgetloud, CHallSmith, noah0189, ShangusBurger (freesound.org) and expl0it3r (opengameart.org). Libraries: three.js and PeerJS (MIT). Teams and players are made up.
+
+Jump shot, layup and spin move motion capture: CMU Graphics Lab Motion Capture Database, mocap.cs.cmu.edu (created with funding from NSF EIA-0196217). Free to copy, modify and redistribute. BVH conversion by B. Hahne.

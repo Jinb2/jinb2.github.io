@@ -29,6 +29,7 @@
   <section class="panel wide">
     <header><h2>Pick your spot</h2><button class="ghost" id="leave">Leave</button></header>
     <div id="invite"><label class="grow">Invite link<input id="link" readonly></label><button id="copy" class="gold">Copy link</button><span id="cshare" hidden><claude-share></claude-share></span></div>
+    <div class="row"><label class="grow">Your name<input id="name2" maxlength="14" autocomplete="off" spellcheck="false"></label></div>
     <p class="sub" id="lobnote"></p>
     <div id="teams"></div>
     <div id="sets" class="row"></div>
@@ -40,9 +41,9 @@
   <div id="bug"><div class="t a"><b></b><span></span></div><div class="mid"><em></em><strong></strong></div><div class="t b"><b></b><span></span></div><div id="sc"></div></div>
   <div id="call"></div><div id="feed"></div><div id="tip"></div>
   <nav id="tools"><button id="bcam" title="Change camera (C)">Camera</button><button id="bbox" title="Box score (Tab)">Stats</button><button id="bmute" title="Sound (M)">Sound on</button><button id="bmenu" title="Menu (Esc)">Menu</button></nav>
-  <div id="touch" hidden><div id="stick"><i></i></div><button id="tS" class="tb">Shoot</button><button id="tL" class="tb" hidden>Layup</button><button id="tD" class="tb" hidden>Dunk</button><button id="tP" class="tb">Pass</button><button id="tM" class="tb">Dribble</button><button id="tR" class="tb">Sprint</button></div>
+  <div id="touch" hidden><div id="stick"><i></i></div><button id="tS" class="tb">Shoot</button><button id="tL" class="tb" hidden>Layup</button><button id="tD" class="tb" hidden>Dunk</button><button id="tO" class="tb" hidden>Lob</button><button id="tX" class="tb" hidden>Power</button><button id="tP" class="tb">Pass</button><button id="tM" class="tb">Dribble</button><button id="tR" class="tb">Sprint</button></div>
 </div>
 <div id="box" class="over" hidden><section class="panel wide"><header><h2 id="boxt">Box score</h2><button class="ghost" id="boxx">Close</button></header><div class="scroll" id="boxc"></div><div class="acts" id="boxa"></div></section></div>
-<div id="menu" class="over" hidden><section class="panel"><header><h2 id="menut">Paused</h2></header><div id="minv"></div><div id="keys2"></div><div class="row"><label><input type="checkbox" id="hiq"> Shiny floor (needs a faster computer)</label></div><div class="acts"><button class="gold" id="resume">Keep playing</button><button class="ghost" id="quit">Leave game</button></div></section></div>
+<div id="menu" class="over" hidden><section class="panel"><header><h2 id="menut">Paused</h2></header><div id="minv"></div><div class="row"><label class="grow">Your name<input id="name3" maxlength="14" autocomplete="off" spellcheck="false"></label></div><div id="keys2"></div><div class="row"><label><input type="checkbox" id="hiq"> Shiny floor (needs a faster computer)</label></div><div class="acts"><button class="gold" id="resume">Keep playing</button><button class="ghost" id="quit">Leave game</button></div></section></div>
 <script type="module" src="./js/main.js"></script>
 </body></html>

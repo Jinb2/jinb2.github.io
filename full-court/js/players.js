@@ -2,7 +2,8 @@
 import * as THREE from 'three';
 import { GLTFLoader } from '../vendor/GLTFLoader.js';
 import { clone as skClone } from '../vendor/SkeletonUtils.js';
-import { ACT, TEAMS, wrap, clamp, idealT, hoopX, RIMX, RIMY } from './sim.js';
+import MOVES from '../assets/moves.js';
+import { ACT, TEAMS, MOVE_T, wrap, clamp, idealT, hoopX, RIMX, RIMY } from './sim.js';
 const V = THREE.Vector3, Q = THREE.Quaternion, { sin, cos, abs, max, min, PI, hypot, atan2 } = Math;
 const lerp = (a, b, t) => a + (b - a) * t, ss = (a, b, x) => { x = clamp((x - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); };
 export const SKIN = ['#ffffff', '#d8ae8c', '#a9775a', '#8a5c48', '#6e4839'];
@@ -69,7 +70,11 @@ function numberTex(team, num, name) {
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
 }
 const v1 = new V(), v2 = new V(), v3 = new V(), v4 = new V(), v5 = new V(), q1 = new Q(), q2 = new Q(), q3 = new Q(), UP = new V(0, 1, 0), XA = new V(1, 0, 0);
-const B = ['pelvis', 'spine_01', 'spine_02', 'spine_03', 'neck_01', 'Head', 'upperarm_l', 'lowerarm_l', 'hand_l', 'upperarm_r', 'lowerarm_r', 'hand_r', 'thigh_l', 'calf_l', 'foot_l', 'thigh_r', 'calf_r', 'foot_r'];
+const B = ['pelvis', 'spine_01', 'spine_02', 'spine_03', 'neck_01', 'Head', 'upperarm_l', 'lowerarm_l', 'hand_l', 'upperarm_r', 'lowerarm_r', 'hand_r', 'thigh_l', 'calf_l', 'foot_l', 'thigh_r', 'calf_r', 'foot_r', 'clavicle_l', 'clavicle_r', 'ball_l', 'ball_r'];
+// Captured moves: each row is the hip height, then one rotation per bone.
+const MV = {}, NB = MOVES.names.length, ROW = 1 + NB * 4;
+for (const k in MOVES.moves) { const m = MOVES.moves[k], u = Uint8Array.from(atob(m.d), c => c.charCodeAt(0)); MV[k] = { n: m.n, t0: m.t0, d: new Int16Array(u.buffer) }; }
+const span = (x, ...p) => { let i = 0; while (i < p.length - 4 && x > p[i + 2]) i += 2; return lerp(p[i + 1], p[i + 3], clamp((x - p[i]) / (p[i + 2] - p[i]), 0, 1)); }; // piecewise line through (x, y) pairs
 
 export class Baller {
   constructor(team, info) {
@@ -78,7 +83,7 @@ export class Baller {
     this.fingers = []; this.model.traverse(o => { const m = /^(index|middle|ring|pinky)_0([123])_[lr]$/.exec(o.name); if (m) this.fingers.push([o, o.quaternion.clone(), m[2] === '1' ? 0.28 : 0.34]); });
     for (const [o, q, a] of this.fingers) o.quaternion.copy(q).multiply(q1.setFromAxisAngle(XA, a)); // a loose, open hand
     this.mix = new THREE.AnimationMixer(this.model); this.a = {}; for (const [k, n] of Object.entries({ idle: 'Idle_Loop', walk: 'Walk_Loop', jog: 'Jog_Fwd_Loop', run: 'Sprint_Loop', air: 'Jump_Loop', dance: 'Dance_Loop', no: 'Idle_No_Loop', fold: 'Idle_FoldArms_Loop' })) { const a = this.mix.clipAction(KIT.clips[n]); a.play(); a.setEffectiveWeight(k === 'idle' ? 1 : 0); this.a[k] = a; }
-    this.ph = Math.random(); this.low = 0; this.cr = 0; this.dr = Math.random(); this.aw = 0; this.hl = new V(0.35, 0.9, 0.2); this.hr = new V(-0.35, 0.9, 0.2); this.bl = new V(-0.3, 0.9, 0.3); this.lean = 0; this.v = 0; this.airW = 0; this.mood = null; this.t = Math.random() * 9; this.look = 0; this.wasHeld = false;
+    this.ph = Math.random(); this.low = 0; this.cr = 0; this.dr = Math.random(); this.aw = 0; this.hl = new V(0.35, 0.9, 0.2); this.hr = new V(-0.35, 0.9, 0.2); this.bl = new V(-0.3, 0.9, 0.3); this.lean = 0; this.v = 0; this.airW = 0; this.mood = null; this.t = Math.random() * 9; this.look = 0; this.wasHeld = false; this.mw = 0; this.mn = 'shot'; this.ct = 0; this.jt = 0; this.sw = 0;
     this.clean = Object.values(this.b).map(o => [o, o.quaternion.clone(), o.position.clone()]);
     this.dress(info);
   }
@@ -106,6 +111,21 @@ export class Baller {
     if (!M.jersey) for (const [n, g] of [['jersey', KIT.jersey], ['shorts', KIT.shorts], ['shoe', KIT.shoe]]) { const m = new THREE.SkinnedMesh(g, null); m.frustumCulled = false; m.bind(M.Body.skeleton, M.Body.bindMatrix); M.Body.parent.add(m); M[n] = m; }
     M.jersey.material = jm; M.shorts.material = sm; M.shoe.material = fm; for (const n of ['Body', 'jersey', 'shorts', 'shoe']) M[n].castShadow = true; 
   }
+  // Which captured move plays now, and how far into it we are. Times line up with what the rules are doing: gather, take-off, release, landing.
+  pick(s, has, dt) {
+    const A = ACT, side = s.side ? '' : 'L', y = s.y; this.jt = y > 0.02 ? this.jt + dt : 0;
+    if (s.act === A.SHOT) { this.ct = span(s.at / idealT({ at_: s.attrs }), 0, 2.86, 0.45, 3.2, 1.07, 3.46, 1.69, 3.74); return 'shot'; }
+    if (s.act === A.FOLLOW && this.last === A.SHOT && this.ct > 3.4 && s.at < 0.42) { this.ct = min(4.1, max(this.ct, 3.74) + dt); return 'shot'; }
+    if (s.act === A.LAYUP || s.act === A.DUNK) { if (s.oop && s.at < s.dur - 0.42) return null; const k = s.oop ? 0.2 + 0.8 * (s.at - s.dur + 0.42) / 0.42 : s.at / s.dur, over = s.at - s.dur; this.ct = over > 0 ? min(3.8, 3.42 + over * (s.act === A.DUNK ? 0.6 : 0.85)) : span(k, 0, 2.72, 0.2, 3.03, 1, 3.42); return 'layup' + side; }
+    if (s.act === A.JUMP && y > 0.02) { this.ct = span(this.jt, 0, 3.16, 0.38, 3.44, 0.8, 3.72); return 'shot'; }
+    if (s.act === A.MOVE && s.mk === 2) { const L = !s.side; this.ct = span(s.at / MOVE_T[2], 0, 0.06, 1, L ? 1.16 : 1.0); return L ? 'spinL' : 'spinR'; }
+    return null;
+  }
+  play(name, t, w) {
+    const m = MV[name], f = clamp((t - m.t0) * MOVES.fps, 0, m.n - 1.001), i = f | 0, k = f - i, a = i * ROW, b = a + ROW, D = m.d; let n = 0;
+    for (const nm of MOVES.names) { const o = this.b[nm], p = 1 + n++ * 4; if (!o) continue; q1.set(D[a + p], D[a + p + 1], D[a + p + 2], D[a + p + 3]).normalize(); q2.set(D[b + p], D[b + p + 1], D[b + p + 2], D[b + p + 3]).normalize(); o.quaternion.slerp(q1.slerp(q2, k), w); }
+    const P = this.b.pelvis; P.parent.updateWorldMatrix(true, false); v1.set(this.root.position.x, this.root.position.y + lerp(D[a], D[b], k) / 1e4 * this.s, this.root.position.z); P.position.lerp(P.parent.worldToLocal(v1), w);
+  }
   // rotate a bone by a rotation given in world space
   turn(b, q) { b.parent.getWorldQuaternion(q2); q3.copy(q2).invert().multiply(q).multiply(q2); b.quaternion.premultiply(q3); b.updateWorldMatrix(false, true); }
   aim(b, child, dir) { v4.setFromMatrixPosition(child.matrixWorld).sub(v5.setFromMatrixPosition(b.matrixWorld)).normalize(); this.turn(b, q1.setFromUnitVectors(v4, dir)); }
@@ -130,14 +150,15 @@ export class Baller {
     for (const [o, q, p] of this.clean) { o.quaternion.copy(q); o.position.copy(p); }
     this.mix.update(0);
     for (const [o, q, p] of this.clean) { q.copy(o.quaternion); p.copy(o.position); }
+    const mo = md ? null : this.pick(s, has, dt); if (mo) this.mn = mo; this.mw = md ? 0 : this.mw + ((mo ? 1 : 0) - this.mw) * min(1, dt * (mo ? 20 : 11)); if (this.mw > 0.01) this.play(this.mn, this.ct, this.mw);
     this.root.updateWorldMatrix(true, true); const b = this.b; if (md) return null;
     // body: crouch, lean, twist
     const def = d && !has && !air, shuf = def && mv < 4.3, drib = has && (act === A.FREE || act === A.MOVE) && !s.inb, T = act === A.SHOT ? idealT({ at_: s.attrs }) : 0.55, st = act === A.SHOT ? s.at / T : 0;
-    let cr = def ? 0.17 : drib ? 0.1 - 0.05 * wr : act === A.SHOT && !s.done ? 0.15 * sin(clamp(st / 0.55, 0, 1) * PI) : act === A.STUN ? 0.3 * sin(clamp(s.at / 0.9, 0, 1) * PI) : act === A.MOVE ? 0.14 : 0.03, le = def ? 0.34 : drib ? 0.2 - mv * 0.012 : act === A.SHOT ? 0.02 : act === A.STUN ? -0.35 : act === A.DUNK ? 0.12 : 0.05 - mv * 0.004;
-    if (air) cr = 0; this.cr += (cr - this.cr) * min(1, dt * 13); this.lean += (le - this.lean) * min(1, dt * 11);
+    let cr = def ? 0.17 : drib ? 0.1 - 0.05 * wr : act === A.SHOT && !s.done ? 0.15 * sin(clamp(st / 0.55, 0, 1) * PI) : act === A.STUN ? 0.3 * sin(clamp(s.at / 0.9, 0, 1) * PI) : act === A.MOVE ? 0.14 : act === A.FOLLOW && !air ? 0.17 * (1 - ss(0.05, 0.4, s.at)) + 0.03 : 0.03, le = def ? 0.34 : drib ? 0.2 - mv * 0.012 : act === A.SHOT ? 0.02 : act === A.STUN ? -0.35 : act === A.DUNK ? 0.12 : 0.05 - mv * 0.004;
+    if (air) cr = 0; this.cr += (cr - this.cr) * min(1, dt * 13); this.lean += (le - this.lean) * min(1, dt * 11); if (this.mw > 0.02) { const f = 1 - this.mw; this.cr *= f; this.lean *= f; this.low *= f; }
     const right = v1.set(cos(s.yaw), 0, -sin(s.yaw)).clone(), fwd = new V(sin(s.yaw), 0, cos(s.yaw)), at = (x, Y, z) => new V(s.x + right.x * x * H + fwd.x * z * H, y + Y * H, s.z + right.z * x * H + fwd.z * z * H);
     const fl = new V().setFromMatrixPosition(b.foot_l.matrixWorld), fr = new V().setFromMatrixPosition(b.foot_r.matrixWorld), footL = b.foot_l.getWorldQuaternion(new Q()), footR = b.foot_r.getWorldQuaternion(new Q()); let drop = 0;
-    if (!air && !slide && reach < 0.99) {
+    if (!air && !slide && reach < 0.99 && this.mw < 0.3) {
       for (const f of [fl, fr]) { const z = (f.x - s.x) * fwd.x + (f.z - s.z) * fwd.z; f.addScaledVector(fwd, z * (reach - 1)); }
       drop = max(0, min(fl.y, fr.y) - 0.13 * H) * (1 - reach); fl.y -= drop; fr.y -= drop; // shorter steps, less air under them
     }
@@ -166,19 +187,25 @@ export class Baller {
         else if (act === A.LAYUP) { const q = ss(0.2, 0.95, s.at / s.dur); tx = -sd * 0.16; ty = lerp(1.15, 2.22, q); tz = lerp(0.3, 0.4, q); k = 22; }
         else if (act === A.DUNK) { const q = ss(0.15, 0.7, s.at / s.dur), r = ss(0.8, 1, s.at / s.dur); tx = -sd * 0.12 * q; ty = lerp(1.1, 2.3, q); tz = lerp(0.25, -0.02, q) + r * 0.5; k = 24; }
         else if (s.inb) { ty = 1.5; tz = 0.35; }
+        if (act === A.SHOT || act === A.LAYUP) { // the ball sits in the captured hands: both at first, then the shooting hand
+          const hp = (n, o) => { const h = b[n]; o.setFromMatrixPosition(h.matrixWorld); return o.addScaledVector(v5.set(0, 1, 0).applyQuaternion(h.getWorldQuaternion(q2)), 0.11 * H); };
+          const main = act === A.SHOT || s.side ? 'hand_r' : 'hand_l', q = act === A.SHOT ? ss(0.55, 0.85, st) : ss(0.35, 0.75, s.at / s.dur), P = hp(main, v2), O = hp(main === 'hand_r' ? 'hand_l' : 'hand_r', v4); O.lerp(P, 0.5 + q * 0.5); O.y += 0.11 * H * q; O.addScaledVector(fwd, 0.1 * H * (1 - q));
+          O.sub(this.root.position); tx = (O.x * right.x + O.z * right.z) / H; ty = O.y / H; tz = (O.x * fwd.x + O.z * fwd.z) / H; k = 34;
+        }
         bl.x += (tx - bl.x) * min(1, dt * k); bl.y += (ty - bl.y) * min(1, dt * k); bl.z += (tz - bl.z) * min(1, dt * k); this.dr = 0.95;
-        if (act === A.SHOT) { R = [bl.x - 0.02, bl.y - 0.06, bl.z - 0.12]; L = [bl.x + 0.13, bl.y, bl.z]; }
-        else if (act === A.LAYUP || act === A.DUNK) { const h1 = [bl.x, bl.y - 0.04, bl.z - 0.11], o = [sd * 0.3, 1.25 + 0.3 * y, 0.32]; if (sd > 0) { R = h1; L = o; } else { L = h1; R = o; } }
+        if (act === A.SHOT || act === A.LAYUP) { /* the capture moves the arms */ }
+        else if (act === A.DUNK) { const h1 = [bl.x, bl.y - 0.04, bl.z - 0.11], o = [sd * 0.3, 1.25 + 0.3 * y, 0.32]; if (sd > 0) { R = h1; L = o; } else { L = h1; R = o; } }
         else { L = [bl.x + 0.13, bl.y, bl.z - 0.03]; R = [bl.x - 0.13, bl.y, bl.z - 0.03]; } sp = 32;
       }
       ball = at(bl.x, bl.y, bl.z);
     } else {
       this.bl.set(-0.2, 1.2, 0.35); const bd = hypot(w.b.x - s.x, w.b.z - s.z);
-      if (act === A.SHOT || (act === A.FOLLOW && this.last === A.SHOT && s.at < 0.4)) { R = [-0.09, 2.08, 0.42]; L = [0.2, 1.7, 0.3]; sp = 20; }
+      if (act === A.SHOT || act === A.LAYUP && !s.oop) { /* the capture holds the follow-through */ }
+      else if (this.sw > 0) { const u = 1 - this.sw / 0.28; R = [-0.12 - 0.2 * u, 2.3 - 0.95 * u * u, 0.3 + 0.45 * sin(u * PI * 0.6)]; L = [0.3, 1.5, 0.2]; sp = 40; this.sw = max(0, this.sw - dt); } // swat through the ball
       else if (act === A.DUNK) { if (s.y > 0.25 && s.at < s.dur + 0.4) { const h = [-sd * 0.12, 2.28, 0.44]; if (sd > 0) R = h; else L = h; } }
       else if (act === A.LAYUP) { const h = [-sd * 0.15, 2.2, 0.45]; if (sd > 0) R = h; else L = h; }
       else if (act === A.PASS) { L = [0.16, 1.32, 0.68]; R = [-0.16, 1.32, 0.68]; sp = 26; }
-      else if (act === A.JUMP) { const up = w.b.y > 1.8 || bd > 2.2; L = [0.16, up ? 2.2 : 1.9, 0.26]; R = [-0.14, 2.32, 0.3]; sp = 18; }
+      else if (act === A.JUMP) { const up = w.b.y > 1.8 || bd > 2.2; L = up && w.b.shot && bd < 2.6 ? [0.34, 1.55, 0.22] : [0.16, up ? 2.2 : 1.9, 0.26]; R = [-0.1, 2.36, 0.3]; sp = 18; }
       else if (act === A.STEAL) { const lx = clamp((w.b.x - s.x) * right.x + (w.b.z - s.z) * right.z, -0.7, 0.7), q = [lx, 0.98, 0.72]; if (lx > 0) L = q; else R = q; sp = 24; }
       else if (act === A.STUN) { L = [0.62, 0.95, -0.1]; R = [-0.62, 0.95, -0.05]; }
       else if (def) { const cl = bd < 1.7, k = sin(this.t * 7) * 0.04; L = [0.55, cl ? 1.22 + k : 1.05, 0.38]; R = [-0.5, cl ? 1.6 - k : 1.05, 0.36]; }
